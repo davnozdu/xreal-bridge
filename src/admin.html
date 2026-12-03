@@ -263,6 +263,35 @@
     </div>
   </section>
 
+  <!-- JACCOLLECTOR PUBLIC SERVERS -->
+  <section class="card">
+    <h2>Публичные JacRed-серверы (встроенный JacCollector)</h2>
+    <p class="desc">Автоматически загружает список публичных серверов из <code>Steklorez/JacCollector</code>, проверяет живые, объединяет результаты без дублей и отдаёт их в Torsher по локальному Torznab <code>http://xreal-bridge:27300/torznab</code>.</p>
+    <div class="row" style="margin-top:0">
+      <button onclick="jacProbe()">Проверить публичные серверы</button>
+      <button class="sec" onclick="jacRefresh()">Обновить список из GitHub</button>
+      <button class="sec" onclick="jacConnectTorsher()">Подключить к Torsher в 1 клик</button>
+    </div>
+    <div id="jac-list" style="margin-top:12px;display:flex;flex-direction:column;gap:6px"></div>
+    <div class="grid" style="margin-top:12px">
+      <div>
+        <label for="jac_add_name">Свой сервер JacRed / Jackett</label>
+        <input id="jac_add_name" placeholder="Название">
+      </div>
+      <div>
+        <label for="jac_add_url">URL</label>
+        <input id="jac_add_url" placeholder="https://jac.example.org">
+      </div>
+      <div>
+        <label for="jac_add_key">API-ключ (опционально)</label>
+        <input id="jac_add_key" placeholder="">
+      </div>
+    </div>
+    <div class="row">
+      <button class="sec" onclick="jacAdd()">Добавить сервер в пул</button>
+    </div>
+  </section>
+
   <!-- PLEX -->
   <section class="card">
     <h2>2. Plex-прокси (опционально)</h2>
@@ -585,8 +614,84 @@ async function loadTrending() {
   }
 }
 
+function renderJac(j) {
+  const box = document.getElementById('jac-list');
+  if (!box) return;
+  const list = (j && j.sources) || [];
+  box.innerHTML = '';
+  for (const s of list) {
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border-radius:8px;background:var(--input);border:1px solid var(--card-border);font-size:13px;flex-wrap:wrap';
+    const dotCls = s.alive === true ? 'ok' : s.alive === false ? 'err' : '';
+    const meta = s.alive === true
+      ? `${s.latency_ms} мс · ${s.last_count} раздач`
+      : s.alive === false
+        ? (s.last_error || 'недоступен')
+        : 'не проверялся';
+    row.innerHTML = `
+      <label style="display:flex;align-items:center;gap:8px;margin:0;color:var(--text);cursor:pointer">
+        <input type="checkbox" ${s.enabled ? 'checked' : ''} style="width:auto" onchange="jacToggle('${s.url.replace(/'/g,"\\'")}', this.checked)">
+        <span class="dot ${dotCls}"></span>
+        <strong>${s.name}</strong>
+        <span class="subtitle">${s.url}</span>
+      </label>
+      <span class="subtitle">${meta}</span>
+    `;
+    box.appendChild(row);
+  }
+}
+
+async function jacRefresh() {
+  toast('Загружаем список серверов JacCollector...');
+  try {
+    const j = await api('/jac/refresh', 'POST', {});
+    renderJac(j);
+    toast(`Список обновлён (${j.totalCount} серверов)`);
+  } catch (e) { toast('Ошибка: ' + e.message); }
+}
+
+async function jacProbe() {
+  toast('Проверяем публичные серверы (до 7 сек)...');
+  try {
+    const j = await api('/jac/probe', 'POST', {});
+    renderJac(j);
+    toast(`Готово! Живых серверов: ${j.aliveCount} из ${j.totalCount}`);
+  } catch (e) { toast('Ошибка: ' + e.message); }
+}
+
+async function jacToggle(url, enabled) {
+  try {
+    const j = await api('/jac/toggle', 'POST', { url, enabled });
+    renderJac(j);
+  } catch (e) { toast('Ошибка: ' + e.message); }
+}
+
+async function jacAdd() {
+  const name = document.getElementById('jac_add_name').value.trim();
+  const url = document.getElementById('jac_add_url').value.trim();
+  const apiKey = document.getElementById('jac_add_key').value.trim();
+  if (!url) { toast('Укажите URL сервера'); return; }
+  try {
+    const j = await api('/jac/add', 'POST', { name, url, apiKey });
+    document.getElementById('jac_add_name').value = '';
+    document.getElementById('jac_add_url').value = '';
+    document.getElementById('jac_add_key').value = '';
+    renderJac(j);
+    toast('Сервер добавлен в пул JacCollector');
+  } catch (e) { toast('Ошибка: ' + e.message); }
+}
+
+async function jacConnectTorsher() {
+  try {
+    await api('/jac/connect-torsher', 'POST', {});
+    toast('Встроенный JacCollector подключён к Torsher!');
+    await refreshStatus();
+  } catch (e) { toast('Ошибка подключения к Torsher: ' + e.message); }
+}
+
 function renderStatus(st) {
   renderGlasses(st.glasses);
+  renderJac(st.jac);
   const t = st.torsher || {};
   const p = st.plex || {};
 

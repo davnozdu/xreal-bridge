@@ -6,6 +6,7 @@
 mod admin;
 mod config;
 mod glasses;
+mod jac;
 mod plex_proxy;
 mod torsher;
 
@@ -83,6 +84,14 @@ fn handle(req: Request) {
         admin::handle(req, &url);
         return;
     }
+    if path_raw == "/torznab"
+        || path_raw.starts_with("/torznab/")
+        || path_raw == "/jac"
+        || path_raw.starts_with("/jac/")
+    {
+        jac::handle(req, &url);
+        return;
+    }
 
     // Optional password prefix for glasses endpoints: /p/<PASSWORD>/...
     let pw = config::get().password;
@@ -140,6 +149,7 @@ fn handle(req: Request) {
 
 fn main() {
     config::init();
+    jac::init();
     glasses::init();
     torsher::init();
     plex_proxy::init();

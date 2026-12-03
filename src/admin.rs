@@ -1,7 +1,7 @@
 //! Built-in Web Admin Panel (`/admin` and `/admin/api/...`) for configuring
 //! XREAL Bridge, Torsher account/auth/pairing, and Plex proxy live without container restarts.
 
-use crate::{config, glasses, header, plex_proxy, query, torsher};
+use crate::{config, glasses, header, jac, plex_proxy, query, torsher};
 use serde_json::{Value, json};
 use std::io::Read;
 use tiny_http::{Method, Request, Response, StatusCode};
@@ -94,6 +94,7 @@ pub fn handle(mut req: Request, url: &str) {
                     "torsher": torsher::status_json(),
                     "plex": plex_proxy::status_json(),
                     "youtubeCookies": yt_cookies_status(),
+                    "jac": jac::list_json(),
                 }
             }),
         ),
@@ -104,8 +105,45 @@ pub fn handle(mut req: Request, url: &str) {
                 "torsher": torsher::status_json(),
                 "plex": plex_proxy::status_json(),
                 "youtubeCookies": yt_cookies_status(),
+                    "jac": jac::list_json(),
             }),
         ),
+        (Method::Get, "/jac/list") => json_resp(200, jac::list_json()),
+        (Method::Post, "/jac/refresh") => match jac::refresh_community_list() {
+            Ok(v) => json_resp(200, v),
+            Err(e) => json_resp(400, json!({ "error": e })),
+        },
+        (Method::Post, "/jac/probe") => json_resp(200, jac::probe_all()),
+        (Method::Post, "/jac/toggle") => match read_json_body(&mut req) {
+            Ok(v) => {
+                let u = v["url"].as_str().unwrap_or("");
+                let en = v["enabled"].as_bool().unwrap_or(true);
+                json_resp(200, jac::toggle_source(u, en))
+            }
+            Err(e) => json_resp(400, json!({ "error": e })),
+        },
+        (Method::Post, "/jac/add") => match read_json_body(&mut req) {
+            Ok(v) => {
+                let name = v["name"].as_str().unwrap_or("").trim();
+                let u = v["url"].as_str().unwrap_or("").trim();
+                let key = v["apiKey"].as_str().unwrap_or("").trim();
+                match jac::add_custom_source(if name.is_empty() { u } else { name }, u, key) {
+                    Ok(res) => json_resp(200, res),
+                    Err(e) => json_resp(400, json!({ "error": e })),
+                }
+            }
+            Err(e) => json_resp(400, json!({ "error": e })),
+        },
+        (Method::Post, "/jac/connect-torsher") => {
+            match torsher::add_torznab_indexer(
+                "JacCollector (Public)",
+                "http://xreal-bridge:27300/torznab",
+                "xreal",
+            ) {
+                Ok(r) => json_resp(200, json!({ "ok": true, "indexer": r })),
+                Err(e) => json_resp(400, json!({ "error": e })),
+            }
+        }
         (Method::Get, "/glasses") => json_resp(200, glasses::status_json()),
         (Method::Post, "/glasses/scan") => json_resp(200, glasses::scan_now()),
         (Method::Post, "/glasses/play") => match read_json_body(&mut req) {
