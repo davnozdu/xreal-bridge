@@ -112,6 +112,16 @@ pub fn init() {
         "xreal-bridge/jac: initialized with {} public JacRed sources",
         sources_lock().lock().len()
     );
+
+    // Background auto-maintenance: refresh community list + probe health on startup and every 6h
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(5));
+        loop {
+            let _ = refresh_community_list();
+            let _ = probe_all();
+            std::thread::sleep(Duration::from_secs(6 * 3600));
+        }
+    });
 }
 
 pub fn list_json() -> Value {
