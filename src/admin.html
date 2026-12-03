@@ -210,6 +210,15 @@
     </div>
     <div class="row">
       <button onclick="saveConfig()">Сохранить настройки Plex</button>
+      <button class="sec" onclick="startPlexPin()">Войти в Plex по коду (plex.tv/link)</button>
+    </div>
+    <div id="plex-pin-box" class="alert hidden">
+      <div>Откройте <a href="https://plex.tv/link" target="_blank" rel="noopener" style="color:#93c5fd"><strong>plex.tv/link</strong></a> (или отсканируйте QR на телефоне) и введите код:</div>
+      <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-top:8px">
+        <div id="plex-pin-code" class="pin">----</div>
+        <img id="plex-qr" width="110" height="110" alt="QR plex.tv/link" style="border-radius:8px;background:#fff;padding:4px" src="https://api.qrserver.com/v1/create-qr-code/?size=110x110&data=https%3A%2F%2Fplex.tv%2Flink">
+      </div>
+      <div id="plex-pin-state" class="subtitle" style="margin-top:6px">Ожидание подтверждения...</div>
     </div>
   </section>
 
@@ -247,6 +256,7 @@
 <script>
 let adminKey = sessionStorage.getItem('xreal_admin_key') || '';
 let pairingTimer = null;
+let plexPinTimer = null;
 
 function toast(msg) {
   const el = document.getElementById('toast');
@@ -492,6 +502,34 @@ async function startPairing() {
     }, 2000);
   } catch (e) {
     toast('Ошибка pairing: ' + e.message);
+  }
+}
+
+async function startPlexPin() {
+  try {
+    await api('/config', 'POST', collectConfig());
+    const res = await api('/plex/pin/start', 'POST', {});
+    document.getElementById('plex-pin-code').textContent = res.code;
+    document.getElementById('plex-pin-state').textContent = 'Ожидание подтверждения на plex.tv/link...';
+    document.getElementById('plex-pin-box').classList.remove('hidden');
+    clearInterval(plexPinTimer);
+    plexPinTimer = setInterval(async () => {
+      try {
+        const p = await api('/plex/pin/poll');
+        if (p.state === 'done') {
+          clearInterval(plexPinTimer);
+          document.getElementById('plex_token').value = p.token || '';
+          document.getElementById('plex-pin-state').textContent = 'Токен Plex получен и сохранён!';
+          toast('Вход в Plex выполнен!');
+          await refreshStatus();
+        } else if (p.state === 'expired' || p.state === 'none') {
+          clearInterval(plexPinTimer);
+          document.getElementById('plex-pin-state').textContent = 'Код истёк. Запросите новый.';
+        }
+      } catch (_) {}
+    }, 2000);
+  } catch (e) {
+    toast('Ошибка Plex PIN: ' + e.message);
   }
 }
 

@@ -2,11 +2,72 @@
 //! container (`PLEX_URL`), so Plex, YouTube, and Torsher all share one port and one password.
 
 use crate::{config, error, header, prefix};
+use parking_lot::Mutex;
 use serde_json::{Value, json};
 use std::io::Read;
 use std::sync::OnceLock;
 use std::time::Duration;
 use tiny_http::{Method, Request, Response, StatusCode};
+
+static PLEX_PIN_ID: OnceLock<Mutex<Option<i64>>> = OnceLock::new();
+
+fn pin_slot() -> &'static Mutex<Option<i64>> {
+    PLEX_PIN_ID.get_or_init(|| Mutex::new(None))
+}
+
+pub fn pin_start_json() -> Result<Value, String> {
+    let mut resp = agent()
+        .post("https://plex.tv/api/v2/pins")
+        .header("Accept", "application/json")
+        .header("X-Plex-Product", "XREAL Bridge")
+        .header("X-Plex-Client-Identifier", "xreal-bridge")
+        .send_empty()
+        .map_err(|e| format!("plex.tv pins: {e}"))?;
+    let status = resp.status().as_u16();
+    let text = resp.body_mut().read_to_string().unwrap_or_default();
+    if status >= 400 {
+        return Err(format!("plex.tv HTTP {status}"));
+    }
+    let v: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let id = v["id"].as_i64().ok_or("no pin id")?;
+    let code = v["code"].as_str().ok_or("no pin code")?.to_string();
+    *pin_slot().lock() = Some(id);
+    Ok(json!({ "id": id, "code": code, "link": "https://plex.tv/link" }))
+}
+
+pub fn pin_poll_json() -> Value {
+    let id = *pin_slot().lock();
+    let Some(id) = id else {
+        return json!({ "state": "none" });
+    };
+    let url = format!("https://plex.tv/api/v2/pins/{id}");
+    let Ok(mut resp) = agent()
+        .get(&url)
+        .header("Accept", "application/json")
+        .header("X-Plex-Product", "XREAL Bridge")
+        .header("X-Plex-Client-Identifier", "xreal-bridge")
+        .call()
+    else {
+        return json!({ "state": "pending" });
+    };
+    let status = resp.status().as_u16();
+    if status == 404 {
+        *pin_slot().lock() = None;
+        return json!({ "state": "expired" });
+    }
+    let text = resp.body_mut().read_to_string().unwrap_or_default();
+    let Ok(v) = serde_json::from_str::<Value>(&text) else {
+        return json!({ "state": "pending" });
+    };
+    if let Some(tok) = v["authToken"].as_str().filter(|s| !s.is_empty()) {
+        *pin_slot().lock() = None;
+        let mut c = config::get();
+        c.plex_token = tok.to_string();
+        let _ = config::update(c);
+        return json!({ "state": "done", "token": tok });
+    }
+    json!({ "state": "pending" })
+}
 
 pub fn base_url() -> String {
     config::get().plex_url

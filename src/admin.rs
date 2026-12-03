@@ -113,6 +113,11 @@ pub fn handle(mut req: Request, url: &str) {
             Err(e) => json_resp(400, json!({ "error": e })),
         },
         (Method::Get, "/torsher/pairing/poll") => json_resp(200, torsher::pairing_poll_json()),
+        (Method::Post, "/plex/pin/start") => match plex_proxy::pin_start_json() {
+            Ok(v) => json_resp(200, v),
+            Err(e) => json_resp(400, json!({ "error": e })),
+        },
+        (Method::Get, "/plex/pin/poll") => json_resp(200, plex_proxy::pin_poll_json()),
         _ => json_resp(404, json!({ "error": "unknown endpoint" })),
     };
 
