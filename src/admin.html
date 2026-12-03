@@ -323,13 +323,15 @@
   <!-- YOUTUBE COOKIES -->
   <section class="card">
     <h2>3. YouTube cookies.txt (для контейнера xreal-youtube)</h2>
-    <p class="desc">Вставьте содержимое <code>cookies.txt</code> (формат Netscape), чтобы обновить авторизацию <code>xreal-youtube</code> без SSH. После сохранения перезапустите контейнер <code>xreal-youtube</code>.</p>
+    <p class="desc">Загрузите файл <code>cookies.txt</code> (формат Netscape) через браузер или вставьте текст ниже. После сохранения перезапустите контейнер <code>xreal-youtube</code>.</p>
     <div id="yt-cookies-status" class="alert hidden"></div>
-    <textarea id="yt_cookies" rows="5" placeholder="# Netscape HTTP Cookie File..." style="width:100%;margin-top:10px;padding:10px;border-radius:8px;border:1px solid var(--card-border);background:var(--input);color:var(--text);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px"></textarea>
+    <input id="yt_cookies_file" type="file" accept=".txt,text/plain" class="hidden" onchange="importYtCookiesFile(this)">
     <div class="row">
-      <button onclick="saveYtCookies()">Сохранить cookies.txt</button>
+      <button onclick="document.getElementById('yt_cookies_file').click()">Импортировать файл cookies.txt</button>
+      <button class="sec" onclick="saveYtCookies()">Сохранить текст</button>
       <button class="danger" onclick="clearYtCookies()">Удалить cookies.txt</button>
     </div>
+    <textarea id="yt_cookies" rows="4" placeholder="# Netscape HTTP Cookie File... (или выберите файл кнопкой выше)" style="width:100%;margin-top:10px;padding:10px;border-radius:8px;border:1px solid var(--card-border);background:var(--input);color:var(--text);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px"></textarea>
   </section>
 
   <!-- BRIDGE & GLASSES -->
@@ -743,6 +745,11 @@ function renderStatus(st) {
   } else if (p.reachable) {
     dp.classList.add('ok');
     lp.textContent = 'Plex: онлайн';
+  } else {
+    dp.classList.add('err');
+    lp.textContent = 'Plex: ошибка';
+  }
+
   const yt = st.youtubeCookies || {};
   const ybox = document.getElementById('yt-cookies-status');
   if (ybox) {
@@ -879,6 +886,22 @@ async function addIndexer() {
     await refreshStatus();
   } catch (e) {
     toast('Ошибка добавления индексатора: ' + e.message);
+  }
+}
+
+async function importYtCookiesFile(input) {
+  const file = input.files && input.files[0];
+  if (!file) return;
+  try {
+    const content = await file.text();
+    document.getElementById('yt_cookies').value = content;
+    await api('/youtube/cookies', 'POST', { content });
+    toast(`Файл ${file.name} (${content.length} байт) загружен! Перезапустите xreal-youtube.`);
+    await refreshStatus();
+  } catch (e) {
+    toast('Ошибка импорта файла: ' + e.message);
+  } finally {
+    input.value = '';
   }
 }
 
