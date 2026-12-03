@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>XREAL Bridge — Панель управления</title>
+<style>
+  :root {
+    --bg: #0b0f17;
+    --card: #131a26;
+    --card-border: #1f2a3d;
+    --text: #e6edf7;
+    --muted: #8b9bb4;
+    --accent: #3b82f6;
+    --accent-hover: #2563eb;
+    --ok: #22c55e;
+    --warn: #f59e0b;
+    --err: #ef4444;
+    --input: #0e1420;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.5;
+  }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 24px 16px 64px; }
+  header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 24px; }
+  h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.01em; }
+  .subtitle { color: var(--muted); font-size: 13px; margin-top: 2px; }
+  .badges { display: flex; gap: 8px; flex-wrap: wrap; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 5px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
+    background: var(--card); border: 1px solid var(--card-border);
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .dot.ok { background: var(--ok); }
+  .dot.warn { background: var(--warn); }
+  .dot.err { background: var(--err); }
+  .card {
+    background: var(--card); border: 1px solid var(--card-border);
+    border-radius: 14px; padding: 20px; margin-bottom: 18px;
+  }
+  .card h2 { margin: 0 0 4px; font-size: 17px; }
+  .card .desc { color: var(--muted); font-size: 13px; margin: 0 0 16px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+  label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; font-weight: 600; }
+  input, select {
+    width: 100%; padding: 9px 12px; border-radius: 8px;
+    border: 1px solid var(--card-border); background: var(--input); color: var(--text);
+    font-size: 14px; outline: none;
+  }
+  input:focus, select:focus { border-color: var(--accent); }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 14px; }
+  button, a.btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 9px 15px; border-radius: 8px; border: 1px solid transparent;
+    font-size: 13px; font-weight: 600; cursor: pointer; text-decoration: none;
+    background: var(--accent); color: #fff; transition: background .15s;
+  }
+  button:hover, a.btn:hover { background: var(--accent-hover); }
+  button.sec, a.btn.sec { background: transparent; border-color: var(--card-border); color: var(--text); }
+  button.sec:hover, a.btn.sec:hover { background: rgba(255,255,255,0.05); }
+  button.danger { background: rgba(239,68,68,0.15); border-color: rgba(239,68,68,0.35); color: #fca5a5; }
+  button.danger:hover { background: rgba(239,68,68,0.25); }
+  .alert {
+    padding: 11px 14px; border-radius: 9px; font-size: 13px; margin: 12px 0 0;
+    border: 1px solid var(--card-border); background: rgba(59,130,246,0.08);
+  }
+  .alert.ok { border-color: rgba(34,197,94,0.35); background: rgba(34,197,94,0.1); color: #bbf7d0; }
+  .alert.warn { border-color: rgba(245,158,11,0.35); background: rgba(245,158,11,0.1); color: #fde68a; }
+  .alert.err { border-color: rgba(239,68,68,0.35); background: rgba(239,68,68,0.1); color: #fecaca; }
+  .codebox {
+    background: var(--input); border: 1px solid var(--card-border);
+    border-radius: 8px; padding: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px; white-space: pre-wrap; word-break: break-all; margin-top: 8px;
+  }
+  .pin {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 26px; font-weight: 700; letter-spacing: 0.14em;
+    padding: 10px 16px; border-radius: 10px; background: var(--input);
+    border: 1px dashed var(--accent); display: inline-block; margin-top: 8px;
+  }
+  .hidden { display: none !important; }
+  #login-overlay {
+    position: fixed; inset: 0; background: rgba(11,15,23,0.94);
+    display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 50;
+  }
+  #login-overlay .card { width: 100%; max-width: 360px; margin: 0; }
+  #toast {
+    position: fixed; right: 18px; bottom: 18px; padding: 11px 16px;
+    border-radius: 10px; background: #1e293b; border: 1px solid var(--card-border);
+    font-size: 13px; box-shadow: 0 10px 30px rgba(0,0,0,0.4); z-index: 60;
+  }
+</style>
+</head>
+<body>
+
+<div id="login-overlay" class="hidden">
+  <div class="card">
+    <h2>Вход в панель управления</h2>
+    <p class="desc">Введите пароль администратора XREAL Bridge.</p>
+    <label for="admin-pass-input">Пароль администратора</label>
+    <input id="admin-pass-input" type="password" placeholder="ADMIN_PASSWORD" onkeydown="if(event.key==='Enter')unlockAdmin()">
+    <div class="row">
+      <button onclick="unlockAdmin()">Войти</button>
+    </div>
+    <div id="login-err" class="alert err hidden"></div>
+  </div>
+</div>
+
+<div class="wrap">
+  <header>
+    <div>
+      <h1>XREAL Bridge</h1>
+      <div class="subtitle">Единый мост для очков XREAL One Pro (официальные Torsher и Plex)</div>
+    </div>
+    <div class="badges">
+      <span class="badge"><span id="dot-torsher" class="dot"></span><span id="lbl-torsher">Torsher: проверка...</span></span>
+      <span class="badge"><span id="dot-plex" class="dot"></span><span id="lbl-plex">Plex: проверка...</span></span>
+      <button class="sec" onclick="refreshStatus()">Обновить</button>
+    </div>
+  </header>
+
+  <!-- TORSHER -->
+  <section class="card">
+    <h2>1. Torsher (Торрент-портал)</h2>
+    <p class="desc">Подключение к официальному контейнеру <code>ghcr.io/torsher-app/torsher:latest</code>. Движок, трекеры и перекодирование работают в официальном образе.</p>
+    <div class="grid">
+      <div>
+        <label for="torsher_url">Адрес сервера Torsher</label>
+        <input id="torsher_url" placeholder="http://torsher:8080">
+      </div>
+      <div>
+        <label for="torsher_lang">Язык каталога (TMDB)</label>
+        <select id="torsher_lang">
+          <option value="ru-RU">Русский (ru-RU)</option>
+          <option value="en-US">English (en-US)</option>
+          <option value="uk-UA">Українська (uk-UA)</option>
+        </select>
+      </div>
+      <div>
+        <label for="prowlarr_url">Адрес Prowlarr (индексатор, для быстрого перехода)</label>
+        <input id="prowlarr_url" placeholder="http://192.168.0.205:9696">
+      </div>
+    </div>
+
+    <div id="torsher-status-box" class="alert hidden"></div>
+
+    <!-- First-run Torsher owner creation -->
+    <div id="torsher-setup-box" class="alert warn hidden">
+      <strong>Torsher ещё не инициализирован.</strong> Создайте аккаунт владельца прямо здесь:
+      <div class="grid" style="margin-top:10px">
+        <div>
+          <label for="setup_user">Логин владельца</label>
+          <input id="setup_user" placeholder="admin">
+        </div>
+        <div>
+          <label for="setup_pass">Пароль (мин. 8 символов)</label>
+          <input id="setup_pass" type="password" placeholder="••••••••">
+        </div>
+      </div>
+      <div class="row">
+        <button onclick="signupTorsher()">Создать аккаунт и войти</button>
+      </div>
+    </div>
+
+    <div class="grid" style="margin-top:14px">
+      <div>
+        <label for="torsher_user">Логин Torsher (для автовхода)</label>
+        <input id="torsher_user" placeholder="admin">
+      </div>
+      <div>
+        <label for="torsher_password">Пароль Torsher</label>
+        <input id="torsher_password" type="password" placeholder="••••••••">
+      </div>
+    </div>
+
+    <div class="row">
+      <button onclick="saveAndSignin()">Сохранить и войти в Torsher</button>
+      <button class="sec" onclick="startPairing()">Привязать по коду (Device Pairing)</button>
+      <button class="danger" onclick="logoutTorsher()">Сбросить сессию</button>
+      <a id="link-torsher-panel" class="btn sec hidden" target="_blank" rel="noopener">Открыть панель Torsher ↗</a>
+      <a id="link-prowlarr" class="btn sec hidden" target="_blank" rel="noopener">Открыть Prowlarr ↗</a>
+    </div>
+
+    <div id="pairing-box" class="alert hidden">
+      <div>Откройте панель Torsher → <strong>Устройства → Подключить по коду</strong> и введите код:</div>
+      <div id="pairing-code" class="pin">----</div>
+      <div id="pairing-state" class="subtitle" style="margin-top:6px">Ожидание подтверждения...</div>
+    </div>
+  </section>
+
+  <!-- PLEX -->
+  <section class="card">
+    <h2>2. Plex-прокси (опционально)</h2>
+    <p class="desc">Пробрасывает запросы и HLS-потоки к официальному Plex Media Server через единый порт и пароль моста.</p>
+    <div class="grid">
+      <div>
+        <label for="plex_url">Адрес Plex Media Server</label>
+        <input id="plex_url" placeholder="http://192.168.0.205:32400">
+      </div>
+      <div>
+        <label for="plex_token">X-Plex-Token (опционально)</label>
+        <input id="plex_token" type="password" placeholder="Оставьте пустым, если токен передают очки">
+      </div>
+    </div>
+    <div class="row">
+      <button onclick="saveConfig()">Сохранить настройки Plex</button>
+    </div>
+  </section>
+
+  <!-- BRIDGE & GLASSES -->
+  <section class="card">
+    <h2>3. Безопасность моста и конфиги для очков</h2>
+    <p class="desc">Пароль доступа добавляет префикс <code>/p/&lt;PASSWORD&gt;</code> ко всем URL для очков. Изменения применяются сразу без перезапуска Docker.</p>
+    <div class="grid">
+      <div>
+        <label for="password">Пароль для очков (PASSWORD)</label>
+        <input id="password" placeholder="Оставьте пустым для работы в LAN без пароля">
+      </div>
+      <div>
+        <label for="admin_password">Пароль админки (ADMIN_PASSWORD)</label>
+        <input id="admin_password" type="password" placeholder="Защита страницы /admin">
+      </div>
+    </div>
+    <div class="row">
+      <button onclick="saveConfig()">Сохранить все настройки</button>
+    </div>
+
+    <div style="margin-top:18px">
+      <label>Готовый конфиг для очков: <code>/usrdata/opt/var/torsher.conf</code></label>
+      <div id="conf-torsher" class="codebox"></div>
+    </div>
+    <div style="margin-top:14px">
+      <label>Готовый конфиг для очков (Plex через мост): <code>/usrdata/opt/var/plex.conf</code></label>
+      <div id="conf-plex" class="codebox"></div>
+    </div>
+  </section>
+</div>
+
+<div id="toast" class="hidden"></div>
+
+<script>
+let adminKey = sessionStorage.getItem('xreal_admin_key') || '';
+let pairingTimer = null;
+
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.remove('hidden');
+  clearTimeout(window._t);
+  window._t = setTimeout(() => el.classList.add('hidden'), 3200);
+}
+
+async function api(path, method = 'GET', body = null) {
+  const headers = {};
+  if (adminKey) headers['X-Admin-Password'] = adminKey;
+  if (body !== null) headers['Content-Type'] = 'application/json';
+  const res = await fetch('/admin/api' + path, {
+    method,
+    headers,
+    body: body !== null ? JSON.stringify(body) : undefined,
+  });
+  if (res.status === 401) {
+    document.getElementById('login-overlay').classList.remove('hidden');
+    throw new Error('unauthorized');
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || data.message || ('HTTP ' + res.status));
+  return data;
+}
+
+async function unlockAdmin() {
+  adminKey = document.getElementById('admin-pass-input').value;
+  sessionStorage.setItem('xreal_admin_key', adminKey);
+  document.getElementById('login-err').classList.add('hidden');
+  try {
+    await loadAll();
+    document.getElementById('login-overlay').classList.add('hidden');
+  } catch (e) {
+    const err = document.getElementById('login-err');
+    err.textContent = 'Неверный пароль';
+    err.classList.remove('hidden');
+  }
+}
+
+function collectConfig() {
+  return {
+    password: document.getElementById('password').value,
+    admin_password: document.getElementById('admin_password').value,
+    torsher_url: document.getElementById('torsher_url').value,
+    torsher_user: document.getElementById('torsher_user').value,
+    torsher_password: document.getElementById('torsher_password').value,
+    torsher_lang: document.getElementById('torsher_lang').value,
+    prowlarr_url: document.getElementById('prowlarr_url').value,
+    plex_url: document.getElementById('plex_url').value,
+    plex_token: document.getElementById('plex_token').value,
+  };
+}
+
+function renderSnippets() {
+  const origin = window.location.origin;
+  const pw = document.getElementById('password').value.trim();
+  const base = pw ? `${origin}/p/${pw}` : origin;
+  document.getElementById('conf-torsher').textContent = `LOCAL=${base}/torsher`;
+  document.getElementById('conf-plex').textContent = `URL=${base}/plex`;
+
+  const tUrl = document.getElementById('torsher_url').value.trim();
+  const tLink = document.getElementById('link-torsher-panel');
+  if (tUrl && !tUrl.includes('://torsher:')) {
+    tLink.href = tUrl.replace(/\/$/, '') + '/panel/';
+    tLink.classList.remove('hidden');
+  } else {
+    const guess = window.location.protocol + '//' + window.location.hostname + ':8080/panel/';
+    tLink.href = guess;
+    tLink.classList.toggle('hidden', !tUrl);
+  }
+
+  const pUrl = document.getElementById('prowlarr_url').value.trim();
+  const pLink = document.getElementById('link-prowlarr');
+  if (pUrl) {
+    pLink.href = pUrl.includes('://prowlarr:')
+      ? window.location.protocol + '//' + window.location.hostname + ':9696'
+      : pUrl;
+    pLink.classList.remove('hidden');
+  } else {
+    pLink.classList.add('hidden');
+  }
+}
+
+function renderStatus(st) {
+  const t = st.torsher || {};
+  const p = st.plex || {};
+
+  const dt = document.getElementById('dot-torsher');
+  const lt = document.getElementById('lbl-torsher');
+  const tbox = document.getElementById('torsher-status-box');
+  const sbox = document.getElementById('torsher-setup-box');
+
+  dt.className = 'dot';
+  tbox.classList.remove('hidden', 'ok', 'warn', 'err');
+  sbox.classList.add('hidden');
+
+  if (!t.configured) {
+    lt.textContent = 'Torsher: не настроен';
+    tbox.classList.add('warn');
+    tbox.textContent = 'Укажите адрес сервера Torsher (например, http://torsher:8080) и сохраните.';
+  } else if (!t.reachable) {
+    dt.classList.add('err');
+    lt.textContent = 'Torsher: недоступен';
+    tbox.classList.add('err');
+    tbox.textContent = t.error || 'Сервер Torsher не отвечает.';
+  } else if (t.needsSetup) {
+    dt.classList.add('warn');
+    lt.textContent = 'Torsher: нужен первый вход';
+    tbox.classList.add('hidden');
+    sbox.classList.remove('hidden');
+  } else if (!t.signedIn) {
+    dt.classList.add('warn');
+    lt.textContent = 'Torsher: нужна авторизация';
+    tbox.classList.add('warn');
+    tbox.textContent = 'Сервер Torsher доступен, но мост не авторизован. Введите логин/пароль или привяжите по коду.';
+  } else if (!t.hasSources) {
+    dt.classList.add('warn');
+    lt.textContent = 'Torsher: нет индексаторов';
+    tbox.classList.add('warn');
+    tbox.textContent = 'Авторизация успешна, но не подключён ни один трекер/индексатор (Prowlarr). Откройте панель Torsher и добавьте Prowlarr.';
+  } else {
+    dt.classList.add('ok');
+    lt.textContent = `Torsher: готов (${t.indexersCount || 1} инд.)`;
+    tbox.classList.add('ok');
+    tbox.textContent = `Подключено и авторизовано! Индексаторов: ${t.indexersCount || 1}. Можно смотреть фильмы и сериалы в очках.`;
+  }
+
+  const dp = document.getElementById('dot-plex');
+  const lp = document.getElementById('lbl-plex');
+  dp.className = 'dot';
+  if (!p.configured) {
+    lp.textContent = 'Plex: выкл';
+  } else if (p.reachable) {
+    dp.classList.add('ok');
+    lp.textContent = 'Plex: онлайн';
+  } else {
+    dp.classList.add('err');
+    lp.textContent = 'Plex: ошибка';
+  }
+}
+
+async function loadAll() {
+  const data = await api('/state');
+  const c = data.config || {};
+  for (const k of ['password','admin_password','torsher_url','torsher_user','torsher_password','torsher_lang','prowlarr_url','plex_url','plex_token']) {
+    const el = document.getElementById(k);
+    if (el) el.value = c[k] || '';
+  }
+  renderSnippets();
+  renderStatus(data.status || {});
+}
+
+async function refreshStatus() {
+  try {
+    const st = await api('/status');
+    renderStatus(st);
+    toast('Статус обновлён');
+  } catch (e) {
+    if (e.message !== 'unauthorized') toast('Ошибка: ' + e.message);
+  }
+}
+
+async function saveConfig() {
+  try {
+    const cfg = collectConfig();
+    await api('/config', 'POST', cfg);
+    if (cfg.admin_password) {
+      adminKey = cfg.admin_password;
+      sessionStorage.setItem('xreal_admin_key', adminKey);
+    }
+    renderSnippets();
+    toast('Настройки сохранены');
+    await refreshStatus();
+  } catch (e) {
+    if (e.message !== 'unauthorized') toast('Ошибка сохранения: ' + e.message);
+  }
+}
+
+async function saveAndSignin() {
+  try {
+    const cfg = collectConfig();
+    await api('/config', 'POST', cfg);
+    renderSnippets();
+    await api('/torsher/signin', 'POST', {});
+    toast('Успешный вход в Torsher!');
+    await refreshStatus();
+  } catch (e) {
+    if (e.message !== 'unauthorized') toast('Ошибка входа: ' + e.message);
+    await refreshStatus();
+  }
+}
+
+async function signupTorsher() {
+  const username = document.getElementById('setup_user').value.trim();
+  const password = document.getElementById('setup_pass').value;
+  if (!username || password.length < 8) {
+    toast('Укажите логин и пароль от 8 символов');
+    return;
+  }
+  try {
+    await api('/config', 'POST', collectConfig());
+    await api('/torsher/signup', 'POST', { username, password });
+    toast('Аккаунт владельца Torsher создан!');
+    await loadAll();
+  } catch (e) {
+    toast('Ошибка создания аккаунта: ' + e.message);
+  }
+}
+
+async function logoutTorsher() {
+  try {
+    await api('/torsher/logout', 'POST', {});
+    toast('Сессия Torsher сброшена');
+    await refreshStatus();
+  } catch (e) {
+    toast('Ошибка: ' + e.message);
+  }
+}
+
+async function startPairing() {
+  try {
+    await api('/config', 'POST', collectConfig());
+    const res = await api('/torsher/pairing/start', 'POST', {});
+    document.getElementById('pairing-code').textContent = res.code;
+    document.getElementById('pairing-state').textContent = 'Ожидание подтверждения...';
+    document.getElementById('pairing-box').classList.remove('hidden');
+    clearInterval(pairingTimer);
+    pairingTimer = setInterval(async () => {
+      try {
+        const p = await api('/torsher/pairing/poll');
+        if (p.state === 'done') {
+          clearInterval(pairingTimer);
+          document.getElementById('pairing-state').textContent = 'Устройство успешно привязано!';
+          toast('Устройство привязано к Torsher!');
+          await refreshStatus();
+        } else if (p.state === 'expired' || p.state === 'none') {
+          clearInterval(pairingTimer);
+          document.getElementById('pairing-state').textContent = 'Код истёк. Запросите новый.';
+        }
+      } catch (_) {}
+    }, 2000);
+  } catch (e) {
+    toast('Ошибка pairing: ' + e.message);
+  }
+}
+
+['password','torsher_url','prowlarr_url'].forEach(id => {
+  document.getElementById(id).addEventListener('input', renderSnippets);
+});
+
+loadAll().catch(() => {});
+</script>
+</body>
+</html>

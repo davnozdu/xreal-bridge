@@ -1,0 +1,74 @@
+# Общий docker-compose.yml для QNAP Container Station:
+# - xreal-youtube (:27200) — подхватывает старые токены и кэш из /share/CACHEDEV3_DATA/xreal-youtube/data
+# - xreal-bridge  (:27300) — наш лёгкий мост + веб-админка (/admin) для Torsher и Plex
+# - torsher       (:8080)  — официальный образ Torsher (обновляется штатно)
+# - prowlarr      (:9696)  — официальный образ Prowlarr (трекеры/индексаторы для Torsher)
+
+services:
+  xreal-youtube:
+    image: ghcr.io/davnozdu/xreal-youtube:latest
+    container_name: xreal-youtube
+    restart: unless-stopped
+    environment:
+      # Укажите тот же PASSWORD, который был у вас раньше (если использовался)
+      - PASSWORD=
+    devices:
+      - /dev/dri
+    ports:
+      - "27200:27200"
+    volumes:
+      # Старые данные YouTube (авторизация, cookies.txt, кэш превью) — подхватятся автоматически
+      - /share/CACHEDEV3_DATA/xreal-youtube/data:/data
+
+  xreal-bridge:
+    image: ghcr.io/davnozdu/xreal-bridge:latest
+    container_name: xreal-bridge
+    restart: unless-stopped
+    environment:
+      - PORT=27300
+      # Пароль для веб-админки http://<IP_NAS>:27300/admin (можно задать или поменять прямо в админке)
+      - ADMIN_PASSWORD=
+      # Общий пароль для очков (/p/<PASSWORD>/torsher и /p/<PASSWORD>/plex)
+      - PASSWORD=
+      # Внутренние адреса официальных контейнеров
+      - TORSHER_URL=http://torsher:8080
+      - TORSHER_LANG=ru-RU
+      - PROWLARR_URL=http://prowlarr:9696
+      # Адрес вашего существующего Plex Media Server на NAS (опционально)
+      - PLEX_URL=http://192.168.0.205:32400
+      - PLEX_TOKEN=
+    ports:
+      - "27300:27300"
+    volumes:
+      # Настройки админки (config.json), сессия Torsher и кэш постеров
+      - /share/CACHEDEV3_DATA/xreal-bridge/data:/data
+    depends_on:
+      - torsher
+
+  torsher:
+    image: ghcr.io/torsher-app/torsher:latest
+    container_name: torsher
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=Europe/Moscow
+    devices:
+      - /dev/dri:/dev/dri
+    volumes:
+      - /share/CACHEDEV3_DATA/torsher/data:/data
+
+  prowlarr:
+    image: lscr.io/linuxserver/prowlarr:latest
+    container_name: prowlarr
+    restart: unless-stopped
+    ports:
+      - "9696:9696"
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=Europe/Moscow
+    volumes:
+      - /share/CACHEDEV3_DATA/prowlarr/config:/config
