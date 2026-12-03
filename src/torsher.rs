@@ -1352,6 +1352,25 @@ pub fn pairing_poll_json() -> Value {
     }
 }
 
+pub fn add_torznab_indexer(name: &str, url: &str, api_key: &str) -> Result<Value, String> {
+    if !enabled() {
+        return Err("Сначала укажите URL сервера Torsher".into());
+    }
+    let body = json!({
+        "name": name,
+        "url": url,
+        "apiKey": api_key,
+    });
+    let (status, val) = api_call("POST", "/api/indexers", Some(&body))?;
+    if status >= 400 {
+        let msg = val["message"]
+            .as_str()
+            .unwrap_or("не удалось добавить индексатор");
+        return Err(format!("HTTP {status}: {msg}"));
+    }
+    Ok(val)
+}
+
 // ------------------------------------------------------------------ main dispatcher
 
 /// Handles all requests under `/torsher/...` (with `/torsher` already stripped from `sub_url`).

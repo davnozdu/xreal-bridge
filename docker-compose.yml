@@ -35,6 +35,7 @@ services:
       - "27300:27300"
     volumes:
       - /share/CACHEDEV3_DATA/xreal-bridge/data:/data
+      - /share/CACHEDEV3_DATA/xreal-youtube/data:/ytdata
     depends_on:
       - torsher
 

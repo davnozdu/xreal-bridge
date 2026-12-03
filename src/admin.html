@@ -192,6 +192,27 @@
       <div id="pairing-code" class="pin">----</div>
       <div id="pairing-state" class="subtitle" style="margin-top:6px">Ожидание подтверждения...</div>
     </div>
+
+    <div style="margin-top:18px;padding-top:14px;border-top:1px solid var(--card-border)">
+      <label style="color:var(--text);font-size:13px">Добавить Torznab-индексатор в Torsher (внешний в интернете, Jackett или Prowlarr)</label>
+      <div class="grid" style="margin-top:8px">
+        <div>
+          <label for="idx_name">Название</label>
+          <input id="idx_name" placeholder="RuTracker / Jackett / External">
+        </div>
+        <div>
+          <label for="idx_url">URL индексатора (Torznab)</label>
+          <input id="idx_url" placeholder="https://example.org/api/v2.0/indexers/all/results/torznab">
+        </div>
+        <div>
+          <label for="idx_key">API-ключ (если требуется)</label>
+          <input id="idx_key" placeholder="api-key">
+        </div>
+      </div>
+      <div class="row">
+        <button class="sec" onclick="addIndexer()">Добавить индексатор в Torsher</button>
+      </div>
+    </div>
   </section>
 
   <!-- PLEX -->
@@ -222,9 +243,21 @@
     </div>
   </section>
 
+  <!-- YOUTUBE COOKIES -->
+  <section class="card">
+    <h2>3. YouTube cookies.txt (для контейнера xreal-youtube)</h2>
+    <p class="desc">Вставьте содержимое <code>cookies.txt</code> (формат Netscape), чтобы обновить авторизацию <code>xreal-youtube</code> без SSH. После сохранения перезапустите контейнер <code>xreal-youtube</code>.</p>
+    <div id="yt-cookies-status" class="alert hidden"></div>
+    <textarea id="yt_cookies" rows="5" placeholder="# Netscape HTTP Cookie File..." style="width:100%;margin-top:10px;padding:10px;border-radius:8px;border:1px solid var(--card-border);background:var(--input);color:var(--text);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px"></textarea>
+    <div class="row">
+      <button onclick="saveYtCookies()">Сохранить cookies.txt</button>
+      <button class="danger" onclick="clearYtCookies()">Удалить cookies.txt</button>
+    </div>
+  </section>
+
   <!-- BRIDGE & GLASSES -->
   <section class="card">
-    <h2>3. Безопасность моста и конфиги для очков</h2>
+    <h2>4. Безопасность моста и конфиги для очков</h2>
     <p class="desc">Пароль доступа добавляет префикс <code>/p/&lt;PASSWORD&gt;</code> ко всем URL для очков. Изменения применяются сразу без перезапуска Docker.</p>
     <div class="grid">
       <div>
@@ -394,9 +427,20 @@ function renderStatus(st) {
   } else if (p.reachable) {
     dp.classList.add('ok');
     lp.textContent = 'Plex: онлайн';
-  } else {
-    dp.classList.add('err');
-    lp.textContent = 'Plex: ошибка';
+  const yt = st.youtubeCookies || {};
+  const ybox = document.getElementById('yt-cookies-status');
+  if (ybox) {
+    ybox.classList.remove('hidden', 'ok', 'warn');
+    if (!yt.mounted) {
+      ybox.classList.add('warn');
+      ybox.textContent = 'Том YouTube (/ytdata) не примонтирован в docker-compose.yml.';
+    } else if (yt.exists) {
+      ybox.classList.add('ok');
+      ybox.textContent = `Файл cookies.txt найден (${yt.bytes} байт).`;
+    } else {
+      ybox.classList.add('warn');
+      ybox.textContent = 'Файл cookies.txt пока не создан (YouTube использует вход по коду, либо вставьте cookies ниже).';
+    }
   }
 }
 
@@ -502,6 +546,46 @@ async function startPairing() {
     }, 2000);
   } catch (e) {
     toast('Ошибка pairing: ' + e.message);
+  }
+}
+
+async function addIndexer() {
+  const name = document.getElementById('idx_name').value.trim();
+  const url = document.getElementById('idx_url').value.trim();
+  const apiKey = document.getElementById('idx_key').value.trim();
+  if (!name || !url) { toast('Укажите название и URL индексатора'); return; }
+  try {
+    await api('/torsher/indexer', 'POST', { name, url, apiKey });
+    document.getElementById('idx_name').value = '';
+    document.getElementById('idx_url').value = '';
+    document.getElementById('idx_key').value = '';
+    toast('Индексатор добавлен в Torsher!');
+    await refreshStatus();
+  } catch (e) {
+    toast('Ошибка добавления индексатора: ' + e.message);
+  }
+}
+
+async function saveYtCookies() {
+  const content = document.getElementById('yt_cookies').value;
+  if (!content.trim()) { toast('Вставьте содержимое cookies.txt'); return; }
+  try {
+    await api('/youtube/cookies', 'POST', { content });
+    toast('cookies.txt сохранён! Перезапустите xreal-youtube.');
+    await refreshStatus();
+  } catch (e) {
+    toast('Ошибка сохранения cookies.txt: ' + e.message);
+  }
+}
+
+async function clearYtCookies() {
+  try {
+    await api('/youtube/cookies', 'POST', { content: '' });
+    document.getElementById('yt_cookies').value = '';
+    toast('cookies.txt удалён');
+    await refreshStatus();
+  } catch (e) {
+    toast('Ошибка: ' + e.message);
   }
 }
 

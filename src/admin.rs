@@ -29,6 +29,26 @@ fn check_admin_auth(req: &Request) -> bool {
     false
 }
 
+fn yt_cookies_path() -> std::path::PathBuf {
+    let dir = std::env::var("YT_DATA_DIR")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "/ytdata".to_string());
+    std::path::PathBuf::from(dir).join("cookies.txt")
+}
+
+fn yt_cookies_status() -> Value {
+    let p = yt_cookies_path();
+    let mounted = p.parent().map(|d| d.is_dir()).unwrap_or(false);
+    let size = std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
+    json!({
+        "mounted": mounted,
+        "exists": size > 0,
+        "bytes": size,
+        "path": p.display().to_string(),
+    })
+}
+
 fn read_json_body(req: &mut Request) -> Result<Value, String> {
     let mut raw = Vec::new();
     req.as_reader()
@@ -72,6 +92,7 @@ pub fn handle(mut req: Request, url: &str) {
                 "status": {
                     "torsher": torsher::status_json(),
                     "plex": plex_proxy::status_json(),
+                    "youtubeCookies": yt_cookies_status(),
                 }
             }),
         ),
@@ -80,6 +101,7 @@ pub fn handle(mut req: Request, url: &str) {
             json!({
                 "torsher": torsher::status_json(),
                 "plex": plex_proxy::status_json(),
+                "youtubeCookies": yt_cookies_status(),
             }),
         ),
         (Method::Post, "/config") => match read_json_body(&mut req)
@@ -113,6 +135,38 @@ pub fn handle(mut req: Request, url: &str) {
             Err(e) => json_resp(400, json!({ "error": e })),
         },
         (Method::Get, "/torsher/pairing/poll") => json_resp(200, torsher::pairing_poll_json()),
+        (Method::Post, "/torsher/indexer") => match read_json_body(&mut req) {
+            Ok(v) => {
+                let name = v["name"].as_str().unwrap_or("").trim();
+                let url = v["url"].as_str().unwrap_or("").trim();
+                let key = v["apiKey"].as_str().unwrap_or("").trim();
+                if name.is_empty() || url.is_empty() {
+                    json_resp(400, json!({ "error": "Укажите название и URL индексатора" }))
+                } else {
+                    match torsher::add_torznab_indexer(name, url, key) {
+                        Ok(r) => json_resp(200, json!({ "ok": true, "indexer": r })),
+                        Err(e) => json_resp(400, json!({ "error": e })),
+                    }
+                }
+            }
+            Err(e) => json_resp(400, json!({ "error": e })),
+        },
+        (Method::Post, "/youtube/cookies") => match read_json_body(&mut req) {
+            Ok(v) => {
+                let text = v["content"].as_str().unwrap_or("");
+                let p = yt_cookies_path();
+                if text.trim().is_empty() {
+                    let _ = std::fs::remove_file(&p);
+                    json_resp(200, json!({ "ok": true, "deleted": true }))
+                } else {
+                    match std::fs::write(&p, text) {
+                        Ok(()) => json_resp(200, json!({ "ok": true, "bytes": text.len() })),
+                        Err(e) => json_resp(500, json!({ "error": format!("Не удалось записать {}: {e}", p.display()) })),
+                    }
+                }
+            }
+            Err(e) => json_resp(400, json!({ "error": e })),
+        },
         (Method::Post, "/plex/pin/start") => match plex_proxy::pin_start_json() {
             Ok(v) => json_resp(200, v),
             Err(e) => json_resp(400, json!({ "error": e })),
