@@ -119,11 +119,59 @@
       <div class="subtitle">Единый мост для очков XREAL One Pro (официальные Torsher и Plex)</div>
     </div>
     <div class="badges">
+      <span class="badge"><span id="dot-glasses" class="dot"></span><span id="lbl-glasses">Очки: поиск...</span></span>
       <span class="badge"><span id="dot-torsher" class="dot"></span><span id="lbl-torsher">Torsher: проверка...</span></span>
       <span class="badge"><span id="dot-plex" class="dot"></span><span id="lbl-plex">Plex: проверка...</span></span>
       <button class="sec" onclick="refreshStatus()">Обновить</button>
     </div>
   </header>
+
+  <!-- GLASSES DISCOVERY & LIVE CAST -->
+  <section class="card">
+    <h2>Очки XREAL в локальной сети (автообнаружение)</h2>
+    <p class="desc">Мост в реальном времени слушает UDP-маячок очков (<code>:8766</code>) и отслеживает подключения. При обнаружении IP и порты (<code>8764 / 8765 / 8766</code>) вписываются автоматически.</p>
+    <div class="grid">
+      <div>
+        <label for="glasses_ip">IP-адрес очков</label>
+        <input id="glasses_ip" placeholder="Определяется автоматически по маячку...">
+      </div>
+      <div>
+        <label>Порты (Control / Media / Beacon)</label>
+        <input id="glasses_ports" value="TCP 8764 · HTTP 8765 · UDP 8766" readonly style="color:var(--muted)">
+      </div>
+    </div>
+    <div class="row">
+      <button onclick="scanGlasses()">Найти очки</button>
+      <button class="sec" onclick="saveConfig()">Сохранить IP вручную</button>
+    </div>
+    <div id="glasses-status-box" class="alert hidden"></div>
+    <div id="glasses-now-playing" class="alert ok hidden">
+      <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px">
+        <div>
+          <strong id="np-title">Воспроизведение...</strong>
+          <div id="np-time" class="subtitle"></div>
+        </div>
+        <div style="display:flex;gap:8px">
+          <button class="sec" onclick="glassesCtrl('PAUSE')">Пауза</button>
+          <button class="sec" onclick="glassesCtrl('RESUME')">Продолжить</button>
+          <button class="danger" onclick="glassesCtrl('STOP')">Стоп</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SEARCH & PLAY ON GLASSES -->
+  <section class="card">
+    <h2>Поиск и запуск видео в очки</h2>
+    <p class="desc">Найдите фильм или сериал через Torsher и нажмите <strong>«Смотреть в очках»</strong> — торрент подберётся автоматически и сразу начнёт играть на очках.</p>
+    <div style="display:flex;gap:10px;flex-wrap:wrap">
+      <input id="search_q" style="flex:1;min-width:220px" placeholder="Название фильма или сериала..." onkeydown="if(event.key==='Enter')searchCatalog()">
+      <button onclick="searchCatalog()">Искать</button>
+      <button class="sec" onclick="loadTrending()">Популярное</button>
+    </div>
+    <div id="search-results" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px;margin-top:14px"></div>
+    <div id="series-picker" class="alert hidden" style="margin-top:14px"></div>
+  </section>
 
   <!-- TORSHER -->
   <section class="card">
@@ -342,6 +390,7 @@ function collectConfig() {
     prowlarr_url: document.getElementById('prowlarr_url').value,
     plex_url: document.getElementById('plex_url').value,
     plex_token: document.getElementById('plex_token').value,
+    glasses_ip: document.getElementById('glasses_ip').value,
   };
 }
 
@@ -375,7 +424,169 @@ function renderSnippets() {
   }
 }
 
+function renderGlasses(g) {
+  g = g || {};
+  const dg = document.getElementById('dot-glasses');
+  const lg = document.getElementById('lbl-glasses');
+  const gbox = document.getElementById('glasses-status-box');
+  const np = document.getElementById('glasses-now-playing');
+  dg.className = 'dot';
+  gbox.classList.remove('hidden', 'ok', 'warn', 'err');
+
+  const ipInput = document.getElementById('glasses_ip');
+  if (g.ip && document.activeElement !== ipInput && (!ipInput.value || g.online)) {
+    ipInput.value = g.ip;
+  }
+
+  if (g.online && g.ip) {
+    dg.classList.add('ok');
+    lg.textContent = `Очки: ${g.ip}`;
+    gbox.classList.add('ok');
+    gbox.textContent = `Очки онлайн: ${g.ip} (режим: ${g.mode || 'beacon'}, сигнал ${g.lastSeenSec ?? 0} с назад).`;
+  } else if (g.ip) {
+    dg.classList.add('warn');
+    lg.textContent = `Очки: ${g.ip} (офлайн)`;
+    gbox.classList.add('warn');
+    gbox.textContent = `Последний известный IP: ${g.ip} (нет сигнала маячка). Нажмите «Найти очки».`;
+  } else {
+    lg.textContent = 'Очки: не найдены';
+    gbox.classList.add('warn');
+    gbox.textContent = 'Очки пока не обнаружены. Подключите их в локальной сети и нажмите «Найти очки».';
+  }
+
+  if (g.sessionId) {
+    np.classList.remove('hidden');
+    document.getElementById('np-title').textContent = 'Сейчас в очках: ' + (g.playingTitle || 'Видео');
+    const fmt = ms => { const s = Math.floor((ms||0)/1000); return Math.floor(s/60) + ':' + String(s%60).padStart(2,'0'); };
+    document.getElementById('np-time').textContent = g.durationMs > 0 ? `${fmt(g.positionMs)} / ${fmt(g.durationMs)}` : 'Запуск / буферизация...';
+  } else {
+    np.classList.add('hidden');
+  }
+}
+
+async function scanGlasses() {
+  toast('Ищем очки в сети...');
+  try {
+    const g = await api('/glasses/scan', 'POST', {});
+    renderGlasses(g);
+    toast(g.online ? `Очки найдены: ${g.ip}` : 'Маячок очков пока не ответил');
+  } catch (e) {
+    toast('Ошибка поиска: ' + e.message);
+  }
+}
+
+async function glassesCtrl(op) {
+  try {
+    const g = await api('/glasses/control', 'POST', { op });
+    renderGlasses(g);
+    toast(op === 'STOP' ? 'Воспроизведение остановлено' : 'Команда отправлена');
+  } catch (e) {
+    toast('Ошибка: ' + e.message);
+  }
+}
+
+async function playOnGlasses(ratingKey, title) {
+  toast(`Запуск «${title}» в очках (поиск раздачи)...`);
+  try {
+    const g = await api('/glasses/play', 'POST', { ratingKey, title });
+    renderGlasses(g);
+    toast(`«${title}» запущено в очках!`);
+  } catch (e) {
+    toast('Ошибка запуска: ' + e.message);
+  }
+}
+
+function renderCatalogCards(items) {
+  const box = document.getElementById('search-results');
+  document.getElementById('series-picker').classList.add('hidden');
+  box.innerHTML = '';
+  if (!items || !items.length) {
+    box.innerHTML = '<div class="subtitle">Ничего не найдено</div>';
+    return;
+  }
+  const pw = document.getElementById('password').value.trim();
+  const base = pw ? `/p/${pw}/torsher` : '/torsher';
+  for (const it of items) {
+    const card = document.createElement('div');
+    card.style.cssText = 'background:var(--input);border:1px solid var(--card-border);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:6px';
+    const imgUrl = it.poster ? `${base}/photo/:/transcode?width=180&height=260&url=${encodeURIComponent(it.poster)}` : '';
+    card.innerHTML = `
+      ${imgUrl ? `<img src="${imgUrl}" style="width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:6px;background:#090d14">` : ''}
+      <div style="font-weight:600;font-size:13px">${it.title}</div>
+      <div class="subtitle">${it.year || ''} ${it.rating ? '★ ' + it.rating.toFixed(1) : ''} ${it.kind === 'series' ? '· Сериал' : ''}</div>
+    `;
+    const btn = document.createElement('button');
+    btn.style.marginTop = 'auto';
+    if (it.kind === 'series') {
+      btn.textContent = 'Выбрать серию';
+      btn.onclick = () => openSeriesPicker(it.id, null);
+    } else {
+      btn.textContent = '▶ Смотреть в очках';
+      btn.onclick = () => playOnGlasses(it.ratingKey, it.title);
+    }
+    card.appendChild(btn);
+    box.appendChild(card);
+  }
+}
+
+async function openSeriesPicker(titleId, season) {
+  const box = document.getElementById('series-picker');
+  box.classList.remove('hidden');
+  box.textContent = 'Загрузка сезонов и серий...';
+  try {
+    const qs = season ? `?id=${encodeURIComponent(titleId)}&season=${season}` : `?id=${encodeURIComponent(titleId)}`;
+    const d = await api('/torsher/episodes' + qs);
+    box.innerHTML = '';
+    const hdr = document.createElement('div');
+    hdr.innerHTML = `<strong>${d.title}</strong>`;
+    box.appendChild(hdr);
+    const srow = document.createElement('div');
+    srow.className = 'row';
+    for (const s of (d.seasons || [])) {
+      const b = document.createElement('button');
+      b.className = s.number === d.season ? '' : 'sec';
+      b.textContent = `Сезон ${s.number}`;
+      b.onclick = () => openSeriesPicker(titleId, s.number);
+      srow.appendChild(b);
+    }
+    box.appendChild(srow);
+    const erow = document.createElement('div');
+    erow.className = 'row';
+    for (const ep of (d.episodes || [])) {
+      const b = document.createElement('button');
+      b.className = 'sec';
+      b.textContent = `▶ ${ep.number}. ${ep.title || ('Серия ' + ep.number)}`;
+      b.onclick = () => playOnGlasses(ep.ratingKey, `${d.title} S${d.season}E${ep.number}`);
+      erow.appendChild(b);
+    }
+    box.appendChild(erow);
+  } catch (e) {
+    box.textContent = 'Ошибка: ' + e.message;
+  }
+}
+
+async function searchCatalog() {
+  const q = document.getElementById('search_q').value.trim();
+  if (!q) return;
+  try {
+    const res = await api('/torsher/search?q=' + encodeURIComponent(q));
+    renderCatalogCards(res.items);
+  } catch (e) {
+    toast('Ошибка поиска: ' + e.message);
+  }
+}
+
+async function loadTrending() {
+  try {
+    const res = await api('/torsher/trending');
+    renderCatalogCards(res.items);
+  } catch (e) {
+    toast('Ошибка загрузки: ' + e.message);
+  }
+}
+
 function renderStatus(st) {
+  renderGlasses(st.glasses);
   const t = st.torsher || {};
   const p = st.plex || {};
 
@@ -447,7 +658,7 @@ function renderStatus(st) {
 async function loadAll() {
   const data = await api('/state');
   const c = data.config || {};
-  for (const k of ['password','admin_password','torsher_url','torsher_user','torsher_password','torsher_lang','prowlarr_url','plex_url','plex_token']) {
+  for (const k of ['password','admin_password','torsher_url','torsher_user','torsher_password','torsher_lang','prowlarr_url','plex_url','plex_token','glasses_ip']) {
     const el = document.getElementById(k);
     if (el) el.value = c[k] || '';
   }
@@ -622,6 +833,9 @@ async function startPlexPin() {
 });
 
 loadAll().catch(() => {});
+setInterval(() => {
+  api('/glasses').then(renderGlasses).catch(() => {});
+}, 3000);
 </script>
 </body>
 </html>

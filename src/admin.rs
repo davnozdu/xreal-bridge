@@ -1,7 +1,7 @@
 //! Built-in Web Admin Panel (`/admin` and `/admin/api/...`) for configuring
 //! XREAL Bridge, Torsher account/auth/pairing, and Plex proxy live without container restarts.
 
-use crate::{config, header, plex_proxy, torsher};
+use crate::{config, glasses, header, plex_proxy, query, torsher};
 use serde_json::{Value, json};
 use std::io::Read;
 use tiny_http::{Method, Request, Response, StatusCode};
@@ -90,6 +90,7 @@ pub fn handle(mut req: Request, url: &str) {
             json!({
                 "config": config::get(),
                 "status": {
+                    "glasses": glasses::status_json(),
                     "torsher": torsher::status_json(),
                     "plex": plex_proxy::status_json(),
                     "youtubeCookies": yt_cookies_status(),
@@ -99,11 +100,64 @@ pub fn handle(mut req: Request, url: &str) {
         (Method::Get, "/status") => json_resp(
             200,
             json!({
+                "glasses": glasses::status_json(),
                 "torsher": torsher::status_json(),
                 "plex": plex_proxy::status_json(),
                 "youtubeCookies": yt_cookies_status(),
             }),
         ),
+        (Method::Get, "/glasses") => json_resp(200, glasses::status_json()),
+        (Method::Post, "/glasses/scan") => json_resp(200, glasses::scan_now()),
+        (Method::Post, "/glasses/play") => match read_json_body(&mut req) {
+            Ok(v) => {
+                let rk = v["ratingKey"].as_str().unwrap_or("").trim();
+                let title = v["title"].as_str().unwrap_or("Видео");
+                if rk.is_empty() {
+                    json_resp(400, json!({ "error": "ratingKey required" }))
+                } else {
+                    match glasses::cast_rating_key(rk, title) {
+                        Ok(st) => json_resp(200, st),
+                        Err(e) => json_resp(400, json!({ "error": e })),
+                    }
+                }
+            }
+            Err(e) => json_resp(400, json!({ "error": e })),
+        },
+        (Method::Post, "/glasses/control") => match read_json_body(&mut req) {
+            Ok(v) => {
+                let op = v["op"].as_str().unwrap_or("");
+                if !matches!(op, "PAUSE" | "RESUME" | "STOP") {
+                    json_resp(400, json!({ "error": "invalid op" }))
+                } else {
+                    match glasses::control(op) {
+                        Ok(st) => json_resp(200, st),
+                        Err(e) => json_resp(400, json!({ "error": e })),
+                    }
+                }
+            }
+            Err(e) => json_resp(400, json!({ "error": e })),
+        },
+        (Method::Get, "/torsher/search") => {
+            let q = query(url);
+            let qs = q.get("q").map(|s| s.as_str()).unwrap_or("");
+            match torsher::search_json(qs) {
+                Ok(v) => json_resp(200, v),
+                Err(e) => json_resp(400, json!({ "error": e })),
+            }
+        }
+        (Method::Get, "/torsher/trending") => match torsher::trending_json() {
+            Ok(v) => json_resp(200, v),
+            Err(e) => json_resp(400, json!({ "error": e })),
+        },
+        (Method::Get, "/torsher/episodes") => {
+            let q = query(url);
+            let id = q.get("id").map(|s| s.as_str()).unwrap_or("");
+            let season = q.get("season").and_then(|s| s.parse::<i64>().ok());
+            match torsher::title_episodes_json(id, season) {
+                Ok(v) => json_resp(200, v),
+                Err(e) => json_resp(400, json!({ "error": e })),
+            }
+        }
         (Method::Post, "/config") => match read_json_body(&mut req)
             .and_then(|v| serde_json::from_value::<config::Config>(v).map_err(|e| e.to_string()))
             .and_then(config::update)

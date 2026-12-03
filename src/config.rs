@@ -28,6 +28,8 @@ pub struct Config {
     pub plex_url: String,
     /// Optional Plex token appended automatically when proxying `/plex/...`
     pub plex_token: String,
+    /// Glasses IP address (auto-filled by UDP 8766 beacon or manual)
+    pub glasses_ip: String,
 }
 
 impl Default for Config {
@@ -42,6 +44,7 @@ impl Default for Config {
             prowlarr_url: String::new(),
             plex_url: String::new(),
             plex_token: String::new(),
+            glasses_ip: String::new(),
         }
     }
 }
@@ -60,6 +63,7 @@ impl Config {
             prowlarr_url: env("PROWLARR_URL").trim_end_matches('/').to_string(),
             plex_url: env("PLEX_URL").trim_end_matches('/').to_string(),
             plex_token: env("PLEX_TOKEN"),
+            glasses_ip: env("GLASSES_IP"),
         }
     }
 
@@ -76,6 +80,7 @@ impl Config {
         self.prowlarr_url = self.prowlarr_url.trim().trim_end_matches('/').to_string();
         self.plex_url = self.plex_url.trim().trim_end_matches('/').to_string();
         self.plex_token = self.plex_token.trim().to_string();
+        self.glasses_ip = self.glasses_ip.trim().to_string();
     }
 }
 

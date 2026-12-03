@@ -5,6 +5,7 @@
 
 mod admin;
 mod config;
+mod glasses;
 mod plex_proxy;
 mod torsher;
 
@@ -108,6 +109,9 @@ fn handle(req: Request) {
 
     let path = url.split('?').next().unwrap_or("");
     if path == "/torsher" || path.starts_with("/torsher/") {
+        if let Some(addr) = req.remote_addr() {
+            glasses::note_http_client(addr.ip());
+        }
         let rest = url.strip_prefix("/torsher").unwrap_or("");
         let sub = if rest.is_empty() || rest.starts_with('?') {
             format!("/{rest}")
@@ -118,6 +122,9 @@ fn handle(req: Request) {
         return;
     }
     if path == "/plex" || path.starts_with("/plex/") {
+        if let Some(addr) = req.remote_addr() {
+            glasses::note_http_client(addr.ip());
+        }
         let rest = url.strip_prefix("/plex").unwrap_or("");
         let sub = if rest.is_empty() || rest.starts_with('?') {
             format!("/{rest}")
@@ -133,6 +140,7 @@ fn handle(req: Request) {
 
 fn main() {
     config::init();
+    glasses::init();
     torsher::init();
     plex_proxy::init();
 

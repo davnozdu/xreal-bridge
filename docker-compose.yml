@@ -24,7 +24,7 @@ services:
     restart: unless-stopped
     environment:
       - PORT=27300
-      - ADMIN_PASSWORD=
+      - ADMIN_PASSWORD=87361465
       - PASSWORD=87361465
       - TORSHER_URL=http://torsher:8080
       - TORSHER_LANG=ru-RU
@@ -33,6 +33,8 @@ services:
       - PLEX_TOKEN=
     ports:
       - "27300:27300"
+      - "8765:8765/tcp"
+      - "8766:8766/udp"
     volumes:
       - /share/CACHEDEV3_DATA/xreal-bridge/data:/data
       - /share/CACHEDEV3_DATA/xreal-youtube/data:/ytdata

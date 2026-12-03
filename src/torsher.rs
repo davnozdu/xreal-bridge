@@ -1352,6 +1352,166 @@ pub fn pairing_poll_json() -> Value {
     }
 }
 
+pub fn start_playback_public(xreal_sid: &str, rating_key: &str) -> Result<String, String> {
+    start_playback_for_key(xreal_sid, rating_key)
+}
+
+pub fn stop_session_public(xreal_sid: &str) {
+    if let Some(entry) = sessions().lock().remove(xreal_sid) {
+        let _ = api_call(
+            "DELETE",
+            &format!("/api/playback/{}", entry.torsher_session_id),
+            None,
+        );
+    }
+}
+
+pub fn hls_playlist_with_base(xreal_sid: &str, seg_base: &str) -> Result<String, String> {
+    let stream_url = {
+        let s = sessions().lock();
+        s.get(xreal_sid).map(|e| e.stream_url.clone())
+    }
+    .ok_or("unknown session")?;
+
+    let cookie = ensure_cookie();
+    let full = format!("{}{stream_url}", base_url());
+    let mut req = agent().get(&full);
+    if !cookie.is_empty() {
+        req = req.header("Cookie", &cookie);
+    }
+    let mut resp = req.call().map_err(|e| format!("hls playlist: {e}"))?;
+    if resp.status().as_u16() >= 400 {
+        return Err(format!("hls playlist HTTP {}", resp.status().as_u16()));
+    }
+    let body = resp
+        .body_mut()
+        .read_to_string()
+        .map_err(|e| e.to_string())?;
+
+    let mut rewritten = String::with_capacity(body.len() + 512);
+    for line in body.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            rewritten.push_str(line);
+            rewritten.push('\n');
+        } else {
+            let seg = trimmed.trim_start_matches('/');
+            rewritten.push_str(seg_base);
+            rewritten.push_str(seg);
+            rewritten.push('\n');
+        }
+    }
+    Ok(rewritten)
+}
+
+pub fn serve_hls_segment_public(req: Request, xreal_sid: &str, seg_and_query: &str) {
+    serve_hls_segment(req, xreal_sid, seg_and_query);
+}
+
+pub fn search_json(q: &str) -> Result<Value, String> {
+    let val = api_get(&format!(
+        "/api/catalog/search?query={}&language={}",
+        enc(q),
+        enc(&lang())
+    ))?;
+    let mut out = Vec::new();
+    if let Some(items) = val["items"].as_array() {
+        for c in items.iter().take(24) {
+            if let Some(id) = c["id"].as_str() {
+                let kind = c["kind"].as_str().unwrap_or("movie");
+                out.push(json!({
+                    "id": id,
+                    "ratingKey": encode_title_key(id),
+                    "kind": kind,
+                    "title": c["title"].as_str().unwrap_or(""),
+                    "year": c["year"].as_i64(),
+                    "rating": card_rating(c),
+                    "poster": c["poster"].as_str().unwrap_or(""),
+                }));
+            }
+        }
+    }
+    Ok(json!({ "items": out }))
+}
+
+pub fn trending_json() -> Result<Value, String> {
+    let val = api_get(&format!("/api/catalog/trending?language={}", enc(&lang())))?;
+    let mut out = Vec::new();
+    if let Some(items) = val["items"].as_array() {
+        for c in items.iter().take(24) {
+            if let Some(id) = c["id"].as_str() {
+                let kind = c["kind"].as_str().unwrap_or("movie");
+                out.push(json!({
+                    "id": id,
+                    "ratingKey": encode_title_key(id),
+                    "kind": kind,
+                    "title": c["title"].as_str().unwrap_or(""),
+                    "year": c["year"].as_i64(),
+                    "rating": card_rating(c),
+                    "poster": c["poster"].as_str().unwrap_or(""),
+                }));
+            }
+        }
+    }
+    Ok(json!({ "items": out }))
+}
+
+pub fn title_episodes_json(title_id: &str, season: Option<i64>) -> Result<Value, String> {
+    let d = api_get(&format!(
+        "/api/catalog/titles/{}?language={}",
+        enc(title_id),
+        enc(&lang())
+    ))?;
+    let seasons: Vec<Value> = d["seasons"]
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .filter(|s| s["number"].as_i64().unwrap_or(0) > 0)
+                .map(|s| {
+                    json!({
+                        "number": s["number"].as_i64().unwrap_or(1),
+                        "name": s["name"].as_str().unwrap_or(""),
+                        "episodeCount": s["airedEpisodeCount"].as_i64().or_else(|| s["episodeCount"].as_i64()).unwrap_or(0)
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let sel = season.unwrap_or_else(|| {
+        seasons
+            .first()
+            .and_then(|s| s["number"].as_i64())
+            .unwrap_or(1)
+    });
+    let ep_val = api_get(&format!(
+        "/api/catalog/titles/{}/seasons/{sel}?language={}",
+        enc(title_id),
+        enc(&lang())
+    ))?;
+    let episodes: Vec<Value> = ep_val["episodes"]
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .filter(|e| e["number"].as_i64().unwrap_or(0) > 0)
+                .map(|e| {
+                    let num = e["number"].as_i64().unwrap_or(1);
+                    json!({
+                        "number": num,
+                        "title": e["title"].as_str().unwrap_or(""),
+                        "ratingKey": encode_episode_key(title_id, sel, num),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok(json!({
+        "title": d["title"].as_str().unwrap_or(""),
+        "seasons": seasons,
+        "season": sel,
+        "episodes": episodes,
+    }))
+}
+
 pub fn add_torznab_indexer(name: &str, url: &str, api_key: &str) -> Result<Value, String> {
     if !enabled() {
         return Err("Сначала укажите URL сервера Torsher".into());

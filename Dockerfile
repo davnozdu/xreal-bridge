@@ -12,5 +12,5 @@ RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-cert
 COPY --from=build /src/target/release/xreal-bridge /usr/local/bin/xreal-bridge
 ENV PORT=27300 DATA_DIR=/data
 VOLUME /data
-EXPOSE 27300
+EXPOSE 27300 8765/tcp 8766/udp
 CMD ["xreal-bridge"]
