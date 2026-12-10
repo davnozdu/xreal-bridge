@@ -1,5 +1,7 @@
 # XREAL Bridge
 
+[![Sponsor](https://img.shields.io/badge/Sponsor-GitHub%20Sponsors-EA4AAA?logo=github&logoColor=white)](https://github.com/sponsors/davnozdu)
+
 Лёгкий Docker-мост со встроенной **веб-админкой (`/admin`)** для очков XREAL One Pro.
 Подключается к официальным нетронутым контейнерам **Torsher** и **Plex**, чтобы их можно было обновлять штатно. (`xreal-youtube` остаётся отдельным сервисом на порту `27200`.)
 
@@ -35,3 +37,13 @@
    - перейдите в панель Torsher / Prowlarr, чтобы добавить нужные трекеры и лимит качества 1080p;
    - при желании укажите адрес Plex и пароль доступа;
    - скопируйте готовый `torsher.conf` в `/usrdata/opt/var/torsher.conf` на очках.
+
+## Поддержать проект
+
+Проект делается один, в свободное время и бесплатно. Если он сэкономил вам время —
+можно отблагодарить:
+
+- **GitHub Sponsors**: https://github.com/sponsors/davnozdu — разово или ежемесячно
+- **PayPal**: https://paypal.me/davnozdu
+
+[![Sponsor](https://img.shields.io/badge/Sponsor-GitHub%20Sponsors-EA4AAA?logo=github&logoColor=white)](https://github.com/sponsors/davnozdu)
